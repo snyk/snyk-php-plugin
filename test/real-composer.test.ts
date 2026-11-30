@@ -1,4 +1,4 @@
-import { describe, expect, it } from '@jest/globals';
+import { beforeAll, describe, expect, it } from '@jest/globals';
 import { execSync } from 'child_process';
 
 import * as plugin from '../lib';
@@ -13,7 +13,12 @@ const describeIfReal =
 const projFolder = './test/fixtures/vulnerable_project';
 
 describeIfReal('real composer and php', () => {
-  const installedPhp = execSync('php -r "echo PHP_VERSION;"').toString().trim();
+  // Read in beforeAll, not the describe body: describe.skip still runs the
+  // body, which would fail collection on machines without PHP.
+  let installedPhp: string;
+  beforeAll(() => {
+    installedPhp = execSync('php -r "echo PHP_VERSION;"').toString().trim();
+  });
 
   it('reads the installed PHP version from composer show -p', () => {
     const versions = systemDeps(projFolder, {
