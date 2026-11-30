@@ -23,6 +23,8 @@ test_matrix_unix: &test_matrix_unix
   matrix:
     parameters:
       node_version: [ '22', '24', '26' ]
+      # Oldest supported and newest PHP. Add each new PHP release here.
+      php_version: [ '8.2', '8.6' ]
 
 test_matrix_win: &test_matrix_win
   matrix:
@@ -59,16 +61,34 @@ commands:
           name: NPM version
           command: npm --version
   install_php_unix:
-    description: Install PHP
+    description: Install a pinned PHP version and the real Composer
+    parameters:
+      php_version:
+        type: string
     steps:
       - run:
-          name: Install PHP
+          name: Install PHP << parameters.php_version >>
+          # The Ubuntu archive lags PHP releases by years, so use Ondřej Surý's
+          # packages.sury.org repo (the ondrej/php Launchpad PPA is frozen).
           command: |
+            curl -sSLo /tmp/debsuryorg-archive-keyring.deb https://packages.sury.org/debsuryorg-archive-keyring.deb
+            sudo dpkg -i /tmp/debsuryorg-archive-keyring.deb
+            . /etc/os-release
+            echo "deb [signed-by=/usr/share/keyrings/debsuryorg-archive-keyring.gpg] https://packages.sury.org/php/ ${VERSION_CODENAME} main" | sudo tee /etc/apt/sources.list.d/php.list
             sudo apt-get update -y
-            sudo apt-get install -y php-cli
+            sudo apt-get install -y php<< parameters.php_version >>-cli
+            sudo update-alternatives --set php /usr/bin/php<< parameters.php_version >>
       - run:
           name: Confirm installed PHP version
-          command: php -v
+          command: |
+            php -v
+            php -r 'exit(PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION === "<< parameters.php_version >>" ? 0 : 1);'
+      - run:
+          name: Install Composer
+          command: |
+            php -r "copy('https://getcomposer.org/installer', '/tmp/composer-setup.php');"
+            sudo php /tmp/composer-setup.php --install-dir=/usr/local/bin --filename=composer
+            composer --version
   install_php_windows:
     description: Install PHP
     steps:
@@ -124,13 +144,22 @@ jobs:
 
   test-unix:
     <<: *defaults
+    parameters:
+      node_version:
+        type: string
+        default: ""
+      php_version:
+        type: string
     docker:
       - image: cimg/node:<< parameters.node_version >>
+    environment:
+      PHP_INTEGRATION_TESTS: "1"
     steps:
       - checkout
       - install_deps
       - show_node_version
-      - install_php_unix
+      - install_php_unix:
+          php_version: << parameters.php_version >>
       - run:
           name: Run tests
           command: npm test
@@ -182,7 +211,7 @@ workflows:
 
     # UNIX tests
     - test-unix:
-        name: Test OS=Unix Node=<<matrix.node_version>>
+        name: Test OS=Unix Node=<<matrix.node_version>> PHP=<<matrix.php_version>>
         context: nodejs-install
         <<: *test_matrix_unix
         requires:
